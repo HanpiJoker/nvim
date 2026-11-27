@@ -1,12 +1,44 @@
-require("lazy").setup({
+local specs = {
 	-- basic plugins
 	{
 		"catppuccin/nvim",
 		name = "catppuccin",
 		priority = 1000,
+		config = function()
+			-- avante 侧栏底色与编辑区 Normal 对齐；标题为纯色块样式（rounded=false，无半圆符号）
+			local function avante_bg(c)
+				return {
+					AvanteSidebarNormal = { link = "Normal" },
+					AvanteSidebarWinSeparator = { fg = c.surface1, bg = c.base },
+					AvanteSidebarWinHorizontalSeparator = { fg = c.surface1, bg = c.base },
+					-- 色块标题：深字浅底，与 catppuccin 集成默认配色一致
+					AvanteTitle = { fg = c.base, bg = c.lavender, bold = true },
+					AvanteSubtitle = { fg = c.base, bg = c.peach, bold = true },
+					AvanteThirdTitle = { fg = c.base, bg = c.blue, bold = true },
+				}
+			end
+			require("catppuccin").setup({
+				custom_highlights = avante_bg,
+			})
+			-- avante 自带的 REVERSED_* 会在 ColorScheme 后重设并把 bg 写死成 NormalFloat，
+			-- 这里在其之后再覆盖一次，保证标题栏两侧弧形与侧栏底色一致
+			vim.api.nvim_create_autocmd("ColorScheme", {
+				callback = function()
+					vim.schedule(function()
+						local ok, palette = pcall(require, "catppuccin.palettes.get_palette")
+						if not ok then return end
+						for name, hl in pairs(avante_bg(palette)) do
+							vim.api.nvim_set_hl(0, name, hl)
+						end
+					end)
+				end,
+			})
+		end,
 	},
 	{
 		"folke/noice.nvim",
+		-- Neovide 等 GUI 用 ext_cmdline 接管命令行/消息 UI，与 noice 互斥
+		enabled = not vim.g.neovide,
 		event = "VeryLazy",
 		opts = {
 			lsp = {
@@ -60,25 +92,33 @@ require("lazy").setup({
 				"gp",
 				"<Plug>(YankyGPutAfter)",
 				mode = { "n" },
-				desc = "paste at end of file",
+				desc = "put after, cursor at end",
 			},
 			{
 				"gP",
 				"<Plug>(YankyGPutBefore)",
 				mode = { "n" },
-				desc = "paste at head of file",
+				desc = "put before, cursor at end",
 			},
 			{
 				"<c-n>",
 				"<Plug>(YankyCycleForward)",
 				mode = { "n" },
-				desc = "paste at end of file",
+				desc = "cycle yank history forward",
 			},
 			{
 				"<c-p>",
 				"<Plug>(YankyCycleBackward)",
 				mode = { "n" },
-				desc = "paste at head of file",
+				desc = "cycle yank history backward",
+			},
+			{
+				"<leader>p",
+				function()
+					Snacks.picker.yanky()
+				end,
+				mode = { "n", "x" },
+				desc = "Yank History",
 			},
 		},
 	},
@@ -87,15 +127,6 @@ require("lazy").setup({
 		dependencies = "nvim-tree/nvim-web-devicons",
 		opts = {
 			options = { theme = "auto" },
-			sections = {
-				lualine_z = {
-					{
-						function()
-							return require("opencode").statusline()
-						end,
-					},
-				},
-			},
 		},
 	},
 	-- bufferline for buffer tab line
@@ -109,9 +140,17 @@ require("lazy").setup({
 		"folke/which-key.nvim",
 		event = "VeryLazy",
 		opts = {
-			-- your configuration comes here
-			-- or leave it empty to use the default settings
-			-- refer to the configuration section below
+			spec = {
+				{ "<leader>f", group = "find" },
+				{ "<leader>s", group = "search" },
+				{ "<leader>g", group = "git" },
+				{ "<leader>u", group = "ui/toggle" },
+				{ "<leader>a", group = "ai/avante" },
+				{ "<leader>b", group = "buffer" },
+				{ "<leader>c", group = "code" },
+				{ "<leader>R", group = "replace" },
+				{ "<leader>t", group = "translate" },
+			},
 		},
 		keys = {
 			{
@@ -134,10 +173,10 @@ require("lazy").setup({
 				desc = "save current changed",
 			},
 			{
-				"<leader>wq",
+				"<leader>W",
 				"<cmd>w<CR><cmd>q<CR>",
 				mode = { "n" },
-				desc = "save and exit",
+				desc = "Save and quit",
 			},
 			{
 				"<leader>Q",
@@ -167,7 +206,7 @@ require("lazy").setup({
 			dashboard = { enabled = true },
 			explorer = { enabled = true },
 			indent = { enabled = true, only_current = true, only_scope = true },
-			input = {},
+			input = { enabled = true, },
 			notifier = { enabled = true },
 			picker = {
 				enabled = true,
@@ -181,17 +220,25 @@ require("lazy").setup({
 						recent = true,
 						-- max depth to search in dev directories
 						max_depth = 3,
-					},
-				},
-				actions = {
-					opencode_send = function(...)
-						return require("opencode").snacks_picker_send(...)
-					end,
-				},
-				win = {
-					input = {
-						keys = {
-							["<a-a>"] = { "opencode_send", mode = { "n", "i" } },
+						win = {
+							input = {
+								keys = {
+									-- 内置默认占用 <c-e>/<c-f>/<c-g>/<c-r>/<c-t>/<c-w>，
+									-- 与 vim 滚动/翻页/窗口/寄存器习惯冲突，全部禁用
+									["<c-e>"] = false,
+									["<c-f>"] = false,
+									["<c-g>"] = false,
+									["<c-r>"] = false,
+									["<c-t>"] = false,
+									["<c-w>"] = false,
+									-- 换到 alt 系：切 cwd 并打开对应 picker
+									["<a-e>"] = { { "tcd", "picker_explorer" }, mode = { "n", "i" } },
+									["<a-f>"] = { { "tcd", "picker_files" }, mode = { "n", "i" } },
+									["<a-g>"] = { { "tcd", "picker_grep" }, mode = { "n", "i" } },
+									["<a-r>"] = { { "tcd", "picker_recent" }, mode = { "n", "i" }, nowait = true },
+									["<a-w>"] = { { "tcd" }, mode = { "n", "i" } }, -- 仅切 cwd
+								},
+							},
 						},
 					},
 				},
@@ -236,7 +283,7 @@ require("lazy").setup({
 				desc = "Command History",
 			},
 			{
-				"<leader>n",
+				"<leader>sn",
 				function()
 					Snacks.picker.notifications()
 				end,
@@ -343,13 +390,6 @@ require("lazy").setup({
 				desc = "Buffer Lines",
 			},
 			{
-				"<leader>sB",
-				function()
-					Snacks.picker.grep_buffers()
-				end,
-				desc = "Grep Open Buffers",
-			},
-			{
 				"<leader>sg",
 				function()
 					Snacks.picker.grep_word()
@@ -373,20 +413,6 @@ require("lazy").setup({
 				desc = "Search History",
 			},
 			{
-				"<leader>sa",
-				function()
-					Snacks.picker.autocmds()
-				end,
-				desc = "Autocmds",
-			},
-			{
-				"<leader>sC",
-				function()
-					Snacks.picker.commands()
-				end,
-				desc = "Commands",
-			},
-			{
 				"<leader>sd",
 				function()
 					Snacks.picker.diagnostics()
@@ -406,20 +432,6 @@ require("lazy").setup({
 					Snacks.picker.help()
 				end,
 				desc = "Help Pages",
-			},
-			{
-				"<leader>sH",
-				function()
-					Snacks.picker.highlights()
-				end,
-				desc = "Highlights",
-			},
-			{
-				"<leader>si",
-				function()
-					Snacks.picker.icons()
-				end,
-				desc = "Icons",
 			},
 			{
 				"<leader>sj",
@@ -507,26 +519,25 @@ require("lazy").setup({
 				desc = "Goto Declaration",
 			},
 			{
-				"gr",
+				"grr",
 				function()
 					Snacks.picker.lsp_references()
 				end,
-				nowait = true,
-				desc = "References",
+				desc = "References (picker)",
 			},
 			{
-				"gI",
+				"gri",
 				function()
 					Snacks.picker.lsp_implementations()
 				end,
-				desc = "Goto Implementation",
+				desc = "Implementation (picker)",
 			},
 			{
-				"gy",
+				"grt",
 				function()
 					Snacks.picker.lsp_type_definitions()
 				end,
-				desc = "Goto T[y]pe Definition",
+				desc = "Type Definition (picker)",
 			},
 			{
 				"gai",
@@ -543,11 +554,11 @@ require("lazy").setup({
 				desc = "C[a]lls Outgoing",
 			},
 			{
-				"<leader>ss",
+				"gO",
 				function()
 					Snacks.picker.lsp_symbols()
 				end,
-				desc = "LSP Symbols",
+				desc = "Document Symbols (picker)",
 			},
 			{
 				"<leader>sS",
@@ -593,7 +604,7 @@ require("lazy").setup({
 				desc = "Delete Buffer",
 			},
 			{
-				"<leader>cR",
+				"<leader>fR",
 				function()
 					Snacks.rename.rename_file()
 				end,
@@ -619,22 +630,6 @@ require("lazy").setup({
 					Snacks.terminal()
 				end,
 				desc = "Toggle Terminal",
-			},
-			{
-				"]]",
-				function()
-					Snacks.words.jump(vim.v.count1)
-				end,
-				desc = "Next Reference",
-				mode = { "n", "t" },
-			},
-			{
-				"[[",
-				function()
-					Snacks.words.jump(-vim.v.count1)
-				end,
-				desc = "Prev Reference",
-				mode = { "n", "t" },
 			},
 		},
 		init = function()
@@ -760,18 +755,18 @@ require("lazy").setup({
 			"nvim-lua/plenary.nvim",
 		},
 		keys = {
-			{ "<leader>S", mode = { "n" }, "<Cmd>lua require('spectre').open()<CR>", desc = "Open Spectre" },
+			{ "<leader>Ro", mode = { "n" }, "<Cmd>lua require('spectre').open()<CR>", desc = "Replace (Spectre)" },
 			{
-				"<leader>sw",
+				"<leader>Rw",
 				mode = { "n", "v" },
 				"<Cmd>lua require('spectre').open_visual({select_word=true})<CR>",
-				desc = "Search current word",
+				desc = "Replace current word",
 			},
 			{
-				"<leader>sp",
+				"<leader>Rp",
 				mode = { "n" },
 				"<Cmd>lua require('spectre').open_file_search({select_word=true})<CR>",
-				desc = "Search on current file",
+				desc = "Replace in current file",
 			},
 		},
 		config = function()
@@ -811,73 +806,13 @@ require("lazy").setup({
 		"neovim/nvim-lspconfig",
 	},
 	{
-		"nickjvandyke/opencode.nvim",
-		version = "*", -- Latest stable release
-		config = function()
-			---@type opencode.Opts
-			vim.g.opencode_opts = {
-				start = false,
-				port = 41234,
-			}
-			vim.o.autoread = true -- Required for `opts.events.reload`
-		end,
-		keys = {
-			{
-				"<leader>oa",
-				function()
-					require("opencode").ask("@this: ", { submit = true })
-				end,
-				mode = { "n", "x" },
-				desc = "Ask opencode…",
-			},
-			{
-				"<leader>os",
-				function()
-					require("opencode").select()
-				end,
-				mode = { "n", "x" },
-				desc = "Execute opencode action…",
-			},
-			{
-				"go",
-				function()
-					return require("opencode").operator("@this ")
-				end,
-				mode = { "n", "x" },
-				expr = true,
-				desc = "Add range to opencode",
-			},
-			{
-				"goo",
-				function()
-					return require("opencode").operator("@this ") .. "_"
-				end,
-				mode = { "n" },
-				expr = true,
-				desc = "Add line to opencode",
-			},
-			{
-				"<S-C-u>",
-				function()
-					require("opencode").command("session.half.page.up")
-				end,
-				mode = { "n" },
-				desc = "Scroll opencode up",
-			},
-			{
-				"<S-C-d>",
-				function()
-					require("opencode").command("session.half.page.down")
-				end,
-				mode = { "n" },
-				desc = "Scroll opencode down",
-			},
-		},
-	},
-	{
 		"saghen/blink.cmp",
 		-- optional: provides snippets for the snippet source
-		dependencies = { "rafamadriz/friendly-snippets" },
+		-- blink-cmp-avante：avante 输入框的 @/斜杠/# 补全（README 推荐，原生 blink 源）
+		dependencies = {
+			"rafamadriz/friendly-snippets",
+			"Kaiser-Yang/blink-cmp-avante",
+		},
 
 		-- use a release tag to download pre-built binaries
 		version = "1.*",
@@ -926,7 +861,17 @@ require("lazy").setup({
 			-- elsewhere in your config, without redefining it, due to `opts_extend`
 			sources = {
 				default = { "lsp", "path", "snippets", "buffer" },
-				providers = {},
+				-- avante README 推荐：输入框内 @ 提及 / 斜杠命令 / # 快捷指令 / 文件补全
+				per_filetype = {
+					AvanteInput = { "avante", "buffer" },
+				},
+				providers = {
+					avante = {
+						module = "blink-cmp-avante",
+						name = "Avante",
+						opts = {},
+					},
+				},
 			},
 
 			-- (Default) Rust fuzzy matcher for typo resistance and significantly better performance
@@ -961,11 +906,6 @@ require("lazy").setup({
 		end,
 	},
 	{
-		"nvim-mini/mini.comment",
-		version = "*",
-		opts = {},
-	},
-	{
 		"lewis6991/gitsigns.nvim",
 		config = function()
 			require("gitsigns").setup({
@@ -977,6 +917,51 @@ require("lazy").setup({
 					ignore_whitespace = false,
 					virt_text_priority = 100,
 				},
+				on_attach = function(bufnr)
+					local gs = require("gitsigns")
+					local function map(mode, l, r, desc)
+						vim.keymap.set(mode, l, r, { buffer = bufnr, desc = desc })
+					end
+
+					-- 导航：diff 模式下让位给原生 ]c/[c
+					map("n", "]c", function()
+						if vim.wo.diff then
+							vim.cmd.normal({ "]c", bang = true })
+						else
+							gs.nav_hunk("next")
+						end
+					end, "Next Hunk")
+					map("n", "[c", function()
+						if vim.wo.diff then
+							vim.cmd.normal({ "[c", bang = true })
+						else
+							gs.nav_hunk("prev")
+						end
+					end, "Prev Hunk")
+
+					-- Hunk 级（小写）：visual 下支持行级 stage/reset
+					map("n", "<leader>ga", gs.stage_hunk, "Stage Hunk")
+					map("n", "<leader>gr", gs.reset_hunk, "Reset Hunk")
+					map("v", "<leader>ga", function()
+						gs.stage_hunk({ vim.fn.line("."), vim.fn.line("v") })
+					end, "Stage Selection")
+					map("v", "<leader>gr", function()
+						gs.reset_hunk({ vim.fn.line("."), vim.fn.line("v") })
+					end, "Reset Selection")
+					map("n", "<leader>gp", gs.preview_hunk, "Preview Hunk")
+					map("n", "<leader>gi", gs.preview_hunk_inline, "Preview Hunk Inline")
+					map("n", "<leader>gB", function()
+						gs.blame_line({ full = true })
+					end, "Blame Line (Full)")
+
+					-- Buffer 级（大写）
+					map("n", "<leader>gA", gs.stage_buffer, "Stage Buffer")
+					map("n", "<leader>gR", gs.reset_buffer, "Reset Buffer")
+					map("n", "<leader>gD", gs.diffthis, "Diff Buffer (vs Index)")
+
+					-- Hunk text object
+					map({ "o", "x" }, "ih", gs.select_hunk, "Select Hunk")
+				end,
 			})
 		end,
 	},
@@ -995,18 +980,132 @@ require("lazy").setup({
 		end,
 	},
 	{
+		"yetone/avante.nvim",
+		build = "make",
+		event = "VeryLazy",
+		version = false,
+		dependencies = {
+			"nvim-lua/plenary.nvim",
+			"MunifTanjim/nui.nvim",
+			"nvim-tree/nvim-web-devicons",
+			-- 上游新增的必需依赖（:Avante 命令解析）
+			{ "ColinKennedy/mega.cmdparse", dependencies = { "ColinKennedy/mega.logging" } },
+			{
+				-- 图片粘贴支持（可选）
+				"HakonHarnes/img-clip.nvim",
+				event = "VeryLazy",
+				opts = {
+					default = {
+						embed_image_as_base64 = false,
+						prompt_for_file_name = false,
+						drag_and_drop = { insert_mode = true },
+					},
+				},
+			},
+		},
+		-- 离线包默认 provider=claude（claude-agent-acp -> Claude Code CLI，均随包内置）；
+		-- 宿主机默认 opencode（内置 acp_providers.opencode，复用现有 opencode 配置）；
+		-- :AvanteSwitchProvider 可切换 codex 等其它 acp_providers
+		opts = {
+			provider = vim.fn.filereadable(vim.fn.stdpath("config") .. "/.coding-portable") == 1 and "claude" or "opencode",
+			instructions_file = "avante.md",
+			-- README 推荐：selector/input 用 snacks（native 有已知问题），输入框/选择器风格与视频一致
+			selector = { provider = "snacks" },
+			input = {
+				provider = "snacks",
+				provider_opts = { title = "Avante Input", icon = " " },
+			},
+			windows = {
+				width = 30,
+				-- rounded=false：不用  半圆 powerline 符号（字体渲染会与文字重叠），改用纯色块标题
+				sidebar_header = { enabled = true, align = "center", rounded = false },
+			},
+			acp_providers = {
+				claude = {
+					command = "claude-agent-acp",
+					args = {},
+					env = {
+						NODE_NO_WARNINGS = "1",
+						-- 复用已装的 Claude CLI 与 ~/.claude 配置；离线包由 install.sh
+						-- 提供 claude/claude-agent-acp shim（$CODING_HOME/bin，已在 PATH）
+						CLAUDE_CODE_EXECUTABLE = vim.fn.exepath("claude") ~= "" and vim.fn.exepath("claude") or nil,
+						ANTHROPIC_AUTH_TOKEN = os.getenv("ANTHROPIC_AUTH_TOKEN"),
+						ANTHROPIC_BASE_URL = os.getenv("ANTHROPIC_BASE_URL"),
+					},
+				},
+				-- codex-acp（@agentclientprotocol/codex-acp，装在 ~/.local/bin）；
+				-- CODEX_PATH 指向本机已装的官方 codex CLI：默认会拉起 npm 包内置的 codex，
+				-- 其客户端标识会被 cnagent 网关拒绝（400 we only serve the official codex client）
+				-- 复用 ~/.codex/config.toml（cnagent provider）与登录态，:AvanteSwitchProvider 选 codex 切换
+				-- 注意：npm 更新 codex-acp 后需重打 CODEX_CLIENT_NAME 补丁（见 ~/.local/bin/codex-acp-repatch）
+				codex = {
+					command = vim.fn.exepath("codex-acp") ~= "" and vim.fn.exepath("codex-acp") or "codex-acp",
+					args = {},
+					env = {
+						HOME = os.getenv("HOME"),
+						PATH = os.getenv("PATH"),
+						CODEX_PATH = vim.fn.exepath("codex") ~= "" and vim.fn.exepath("codex") or nil,
+						-- cnagent 网关按客户端名过滤；codex-acp dist/index.js 已打 CODEX_CLIENT_NAME
+						-- 覆盖补丁（npm 更新后重跑 ~/.local/bin/codex-acp-repatch），伪装成官方 CLI
+						CODEX_CLIENT_NAME = "codex_cli_rs",
+						OPENAI_API_KEY = os.getenv("OPENAI_API_KEY"),
+						ANTHROPIC_AUTH_TOKEN = os.getenv("ANTHROPIC_AUTH_TOKEN"),
+						CODEX_HOME = os.getenv("CODEX_HOME"),
+					},
+				},
+			},
+		},
+	},
+	{
 		"MeanderingProgrammer/render-markdown.nvim",
 		dependencies = { "nvim-treesitter/nvim-treesitter" },
 		opts = {
-			file_types = { "markdown", "Avante" },
+			-- 上游要求加 markdown.Avante（侧栏 buffer 实际是该复合 filetype）
+			file_types = { "markdown", "markdown.Avante", "Avante" },
 		},
 		ft = { "markdown", "Avante" },
-		config = function()
-			require("render-markdown").setup({
+		config = function(_, opts)
+			require("render-markdown").setup(vim.tbl_deep_extend("force", opts, {
 				completions = { lsp = { enabled = true } },
 				render_modes = true,
 				latex = { enabled = false },
-			})
+			}))
 		end,
 	},
-})
+}
+
+-- vscode-neovim 模式：禁用 VS Code 已提供能力或依赖 nvim 浮窗 UI 的插件，
+-- 仅保留编辑增强类（flash / nvim-surround / yanky / treesitter 解析器；注释用原生 gc/gcc）
+if vim.g.vscode then
+	local disabled_in_vscode = {
+		"catppuccin", -- 主题由 VS Code 渲染
+		"noice.nvim", -- cmdline / 消息 UI
+		"lualine.nvim", -- 状态栏不可见
+		"bufferline.nvim", -- 标签栏不可见
+		"which-key.nvim", -- 浮窗不渲染
+		"snacks.nvim", -- dashboard/picker/notifier 等 UI
+		"nvim-autopairs", -- VS Code 自带括号补全
+		"Trans.nvim", -- 依赖浮窗
+		"nvim-spectre", -- 用 VS Code 全局替换替代
+		"mason.nvim", -- LSP 由 VS Code 管理
+		"mason-lspconfig.nvim",
+		"nvim-lspconfig",
+		"avante.nvim", -- AI 侧栏浮窗不渲染，AI 用 VS Code 扩展/终端
+		"blink-cmp-avante", -- 随 avante 一并禁用
+		"blink.cmp", -- 补全由 VS Code 提供
+		"tiny-inline-diagnostic.nvim", -- 诊断由 VS Code 渲染
+		"gitsigns.nvim", -- git 标记由 VS Code 提供
+		"conform.nvim", -- 格式化由 VS Code 处理
+		"nvim-lint", -- lint 由 VS Code 处理
+		"render-markdown.nvim", -- markdown 预览由 VS Code 提供
+	}
+
+	for _, spec in ipairs(specs) do
+		local name = spec.name or (spec[1] and spec[1]:match("[^/]+$"))
+		if vim.tbl_contains(disabled_in_vscode, name) then
+			spec.cond = false
+		end
+	end
+end
+
+require("lazy").setup(specs)

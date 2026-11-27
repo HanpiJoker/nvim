@@ -41,11 +41,26 @@ vim.fn.mkdir(vim.o.undodir, "p")
 
 vim.g.loaded_netrw = 1
 vim.g.loaded_netrwPlugin = 1
-vim.g.mapleader = ";"
+vim.g.mapleader = " "
+vim.g.maplocalleader = " "
+-- leader 为 Space 时屏蔽裸 Space 的默认「右移」语义，避免误移动光标
+vim.keymap.set({ "n", "v" }, "<Space>", "<Nop>", { silent = true })
 vim.opt.shortmess:append("c")
 vim.opt.formatoptions:append("mM")
+
+if vim.g.vscode then
+	-- vscode-neovim 自带剪贴板同步，不设置 named clipboard
+	options.clipboard = nil
+end
+
 for key, value in pairs(options) do
 	vim.opt[key] = value
+end
+
+-- vscode 模式：剪贴板 provider、treesitter 高亮、LSP 进度提示
+-- 均由 VS Code 侧处理，直接返回
+if vim.g.vscode then
+	return
 end
 
 -- set clipboard, ubuntu need install xclip, wsl2 need install win32yank
@@ -75,6 +90,14 @@ elseif vim.env.DISPLAY and vim.fn.executable("xclip") == 1 then
 		},
 		cache_enabled = 1,
 	}
+elseif vim.env.TERM ~= "linux" and not vim.env.WAYLAND_DISPLAY then
+	-- 无 DISPLAY/WAYLAND（herdr、纯终端、SSH）：显式走 OSC 52，由终端转发系统剪贴板。
+	-- clipboard=unnamedplus 时 nvim 不会自动启用 OSC 52，必须手动指定。
+	-- tmux 内（$TMUX 非空）不设置，让 nvim 自动选 tmux provider（load-buffer -w 经
+	-- set-clipboard on 同样走 OSC 52，且读缓冲无需终端往返）。
+	if not vim.env.TMUX then
+		vim.g.clipboard = "osc52"
+	end
 end
 
 vim.api.nvim_create_autocmd("FileType", {
